@@ -63,6 +63,59 @@ extern "C" {
     ) -> i32;
 }
 
+#[link(name = "IOKit", kind = "framework")]
+extern "C" {
+    fn IORegistryGetRootEntry(main_port: u32) -> u32;
+    fn IORegistryEntryCreateCFProperty(
+        entry: u32,
+        key: core_foundation::string::CFStringRef,
+        allocator: core_foundation::base::CFAllocatorRef,
+        options: u32,
+    ) -> core_foundation::base::CFTypeRef;
+    fn IOObjectRelease(object: u32) -> i32;
+}
+
+/// The process holding macOS Secure Event Input, if any, as (pid, name).
+/// While it is held (a focused password field in any app, a terminal's
+/// "Secure Keyboard Entry") the system withholds keyboard events from every
+/// event tap, so key presses cannot be counted. Thread-safe.
+///
+/// Read from the IO registry's console-user list: the session dictionary
+/// (`CGSessionCopyCurrentDictionary`) carries the same key but reports the
+/// frontmost app rather than the app that enabled Secure Input.
+pub fn secure_input_owner() -> Option<(i32, String)> {
+    let users: CFArray<CFDictionary<CFString, CFType>> = unsafe {
+        let root = IORegistryGetRootEntry(0);
+        if root == 0 {
+            return None;
+        }
+        let key = CFString::from_static_string("IOConsoleUsers");
+        let raw = IORegistryEntryCreateCFProperty(
+            root,
+            key.as_concrete_TypeRef(),
+            std::ptr::null(),
+            0,
+        );
+        IOObjectRelease(root);
+        if raw.is_null() {
+            return None;
+        }
+        CFArray::wrap_under_create_rule(raw as core_foundation::array::CFArrayRef)
+    };
+    let k_pid = CFString::from_static_string("kCGSSessionSecureInputPID");
+    let pid = users.iter().find_map(|user| {
+        user.find(&k_pid)
+            .and_then(|v| v.downcast::<CFNumber>())
+            .and_then(|n| n.to_i32())
+            .filter(|pid| *pid > 0)
+    })?;
+    let name = objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        .and_then(|app| app.localizedName())
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| "unknown".into());
+    Some((pid, name))
+}
+
 /// Let this process change the cursor while it is not the active app.
 /// The overlay never activates (the game keeps focus), and without this
 /// WindowServer ignores `NSCursor.set()` from a background application, so

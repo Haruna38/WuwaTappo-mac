@@ -2633,6 +2633,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-game-controller"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1962c1882c5abcedb18e5f01acffeaad7b3cbd0a9d4cd8f5ca259ba8a64cb9a3"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-io-surface"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5659,14 +5670,16 @@ dependencies = [
 
 [[package]]
 name = "wuwatappo"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
+ "block2",
  "core-foundation 0.10.1",
  "core-graphics 0.24.0",
  "log",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-game-controller",
  "reqwest",
  "semver",
  "serde",

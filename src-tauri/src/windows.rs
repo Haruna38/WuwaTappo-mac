@@ -893,6 +893,10 @@ pub struct HitRegionPayload {
     pub update_native_input: bool,
     #[serde(default)]
     pub window_passthrough: bool,
+    /// 1.0.6: game mode with a claimable chest; `input_regions` then holds
+    /// only the chest buttons, so no extra handling is needed here.
+    #[serde(default)]
+    pub chest_only_input: bool,
     #[serde(default)]
     pub native_input: bool,
 }

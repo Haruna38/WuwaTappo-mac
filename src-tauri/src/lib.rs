@@ -1,4 +1,5 @@
 mod commands;
+mod gamepad;
 mod input;
 mod keys;
 mod macos;
@@ -20,8 +21,21 @@ fn start_main_thread_watchdog(app: tauri::AppHandle) {
         .name("wuwa-watchdog".into())
         .spawn(move || {
             let mut sampled = false;
+            let mut secure_input: Option<i32> = None;
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(2));
+                // Explain the one case where key counting stops through no
+                // fault of ours; without this it looks like a silent failure.
+                let owner = macos::secure_input_owner();
+                if owner.as_ref().map(|(pid, _)| *pid) != secure_input {
+                    secure_input = owner.as_ref().map(|(pid, _)| *pid);
+                    match owner {
+                        Some((pid, name)) => log::warn!(
+                            "[input] macOS Secure Input is held by {name} (pid {pid}): keyboard events are withheld from all apps until it is released (usually a focused password field)"
+                        ),
+                        None => log::info!("[input] Secure Input released; key counting resumes"),
+                    }
+                }
                 let (tx, rx) = std::sync::mpsc::channel::<()>();
                 if app.run_on_main_thread(move || {
                     let _ = tx.send(());
@@ -150,6 +164,7 @@ pub fn run() {
             windows::create_toast(&handle)?;
             menu::create_tray(&handle)?;
             input::start(handle.clone());
+            gamepad::start(handle.clone());
             start_main_thread_watchdog(handle.clone());
 
             // Forward deep links (OAuth callback) that arrived at launch.

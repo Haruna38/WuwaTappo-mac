@@ -1,4 +1,4 @@
-# Frontend ↔ backend contract (Wuwa Tappo 1.0.5)
+# Frontend ↔ backend contract (Wuwa Tappo 1.0.6)
 
 What the vendor's frontend bundle expects from the native backend, as observed from its
 behaviour, and how this port provides it on macOS. This is a description of an interface,
@@ -48,7 +48,7 @@ Argument objects use camelCase keys. Unless noted, return values are ignored.
 - `set_main_skip_taskbar({skip})` - Dock icon visibility
 
 **Main overlay input**
-- `set_main_hit_region({payload:{regions, inputRegions, updateNativeInput, windowPassthrough, nativeInput}})` - rectangles `{left,top,width,height,memberId?}` relative to the overlay. `inputRegions` (only when `updateNativeInput`) are where clicks must be captured and routed; `windowPassthrough` means capture nothing. `memberId` must be echoed in mouse events over that rectangle.
+- `set_main_hit_region({payload:{regions, inputRegions, updateNativeInput, windowPassthrough, chestOnlyInput, nativeInput}})` - rectangles `{left,top,width,height,memberId?}` relative to the overlay. `inputRegions` (only when `updateNativeInput`) are where clicks must be captured and routed; `windowPassthrough` means capture nothing. `memberId` must be echoed in mouse events over that rectangle. `chestOnlyInput` (1.0.6) marks game mode with a claimable chest: `inputRegions` then holds only the chest buttons and the page reacts to left presses only.
 - `set_main_force_cursor_ignore({enabled})` - overlay ignores the cursor (baseline state)
 - `set_main_swallow_mouse({enabled})` - keep capturing for the rest of a gesture
 - `set_native_input_cursor({kind:"default"|"pointer"|"grab"})`, `set_overlay_cursor({kind})`
@@ -92,7 +92,7 @@ All listeners are global (any window), so plain broadcasts work.
 | `mouse-leave` | none (1.0.5) - the pointer left the overlay; the page drops hover state |
 | `mouse-button` | `{button:"left"\|"right"\|…, action:"press"\|"release", memberId?}` - routed input over the pet; a press counts a click |
 | `global-clap-mouse` | none - a click anywhere else, counts once |
-| `gamepad-button-press` | none (not implemented here) |
+| `gamepad-button-press` | `{deviceId, button}` (payload unused by the page) - one event per press, counts a click. Button names follow the Windows build: `dpad-up/down/left/right`, `start`, `back`, `left-stick`, `right-stick`, `left-shoulder`, `right-shoulder`, `a`, `b`, `x`, `y`, `left-trigger`, `right-trigger`, `left-stick-up/right/down/left`, `right-stick-up/right/down/left` |
 | `key-press` / `key-release` | key name string (DOM `KeyboardEvent.key` style); a release counts a click |
 | `app-shortcut` | `"togglePet"` \| `"gameMode"` \| `"switchScreen"` \| `"alwaysOnTop"` \| `"autoGameModeOnFullscreen"` \| `"disablePointerMonitoring"` |
 | `app-shortcuts-changed` | shortcuts object |
