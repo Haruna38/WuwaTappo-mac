@@ -1,4 +1,4 @@
-# Frontend ↔ backend contract (Wuwa Tappo 1.0.6)
+# Frontend ↔ backend contract (Wuwa Tappo 1.0.7)
 
 What the vendor's frontend bundle expects from the native backend, as observed from its
 behaviour, and how this port provides it on macOS. This is a description of an interface,
@@ -18,6 +18,7 @@ The frontend never creates windows; the backend creates them all. Label determin
 | `toast` | `/toast` | Transparent click-through overlay for cross-window toasts, same bounds as `main`. Shown by `show_toast_overlay`, never hidden by the frontend. |
 | `panel` | `/panel[?tab=…]` | Bag/atlas/exchange/rooms/settings. Frameless, draggable and resizable from the page (1100×760 expanded, 958×760 collapsed). |
 | `login` | `/login` | Hosts the login flow (520×520 here). |
+| `login-devices` | `/login-devices` | Device list for multi-device login (1.0.7, 520×408). The page fills the window and drags it through `data-tauri-drag-region`. |
 | `update` | `/update` | Update dialog (568×620). |
 | `maintenance` | `/update` | Same page rendering the maintenance notice (568×560). |
 | `about` | `/about` | About dialog (820×720). |
@@ -30,10 +31,13 @@ All windows are hidden (not destroyed) on close and re-shown on open.
 Argument objects use camelCase keys. Unless noted, return values are ignored.
 
 **Window management**
-- `open_panel_window({payload:{tab?}})`, `close_panel_window()`, `is_panel_window_open() → bool`,
+- `open_panel_window({payload:{tab?}})`, `close_panel_window()`, `should_close_panel_on_toggle() → bool`
+  (1.0.7, asked when the dock's settings button is clicked: true = the panel is showing, close it),
   `raise_panel_window_above_pets()`, `set_panel_window_collapsed({payload:{collapsed}})`
 - `open_login_window({intent:"login"|"show", compact})` - backend must then emit `login-modal-open {intent}` to the login window; `close_login_window()`; `resize_login_window_to_content({payload:{width,height}})`
-- `open_update_window({detail})` - detail `{currentVersion,newVersion,notes,notesByLocale?,installerUrl,requiresManualDownload}`; backend emits `cat-app-update-available` (detail) and `update-modal-open`; `close_update_window()`; `get_app_update_detail() → detail|null`
+- `open_login_devices_window({payload})` (1.0.7) - payload `{devices:[{deviceId,name,platform,lastActiveAt}],count,limit,activeDeviceId,pendingDeviceId,accountSession?,removal?:{ticket,expiresAt}}`, opaque to the backend; rejected while the pet is asleep or a maintenance notice is up. `get_login_devices_snapshot() → payload|null` (only from the `login-devices` window), `close_login_devices_window()`. When the payload changes under a mounted page the backend emits `login-devices-changed` and the page re-reads the snapshot.
+- `set_main_pet_sleeping({sleeping})` (1.0.7) - this device's session fell asleep because another device became the active one, or woke up. On falling asleep the backend closes the panel (with `cat-panel-window-closed`), the device list, and the login, about and OSS windows.
+- `open_update_window({detail})` - detail `{currentVersion,newVersion,notes,notesByLocale?,installerUrl,requiresManualDownload}`; backend emits `cat-app-update-available` (detail) and `update-modal-open`; `close_update_window({rememberVersion?})`; `get_app_update_detail() → detail|null`
 - `open_maintenance_notice({payload})` - backend emits `maintenance-notice-open`; `get_maintenance_notice_payload()`, `has_maintenance_notice() → bool`, `hide_main_after_maintenance_notice_ready()`, `exit_maintenance_app()`
 - `open_about_window()` / `close_about_window()` (emit `about-open`), `open_oss_notice_window()` / `close_oss_notice_window()` (emit `oss-notice-open`)
 - `show_toast_overlay()`, `hide_toast_overlay()`
@@ -71,12 +75,15 @@ Argument objects use camelCase keys. Unless noted, return values are ignored.
 - `is_internal_testing_build() → bool`, `is_devtools_hotkeys_build() → bool`
 - `get_installer_launch_locale() → string`, `save_app_ui_locale({locale})`
 - `check_app_update({endpoint}) → null | {rid,currentVersion,version,date,body,rawJson}` - Tauri updater metadata; `rid` must be usable with the updater plugin's `download`/`install`
+- `set_latest_app_version({version})` (1.0.7, null when the app is current) - remember it and emit `cat-latest-app-version`; `get_latest_app_version() → string|null`, read by the settings page
 - `is_force_update_locked() → bool`
+- `get_login_device() → {device_id,device_name,platform}` (1.0.7) - merged into every login request; the page truncates id and name to 32 characters. The port sends a hash of the hardware UUID, the computer name and `"macos"`.
+- `register_overseas_login_protocol()` (1.0.7) - awaited before the browser login opens; registers the URL scheme on Windows, nothing to do on macOS
 - `reset_local_data({environment,localCount,cumulativeCount?,cuid,failureMessage})` (1.0.5, main window only) - "Reset App": keep the click totals, restore default shortcuts and autostart, clear the WebView profile, restart. Nothing happens in the frontend after the call resolves, so the backend must restart the app.
 - `load_reset_click_archive({environment,cuid}) → number` (1.0.5) - cumulative clicks saved for that account by the last reset, 0 if none; read after login
 - `run_network_diagnostics({region,apiBase,assetsHost?,preRelease,runId}) → {status:"complete"|"already_collected"|string, resource_url?, resource_source?}` (1.0.5) - native DNS/HTTPS probes written to the log when the app cannot reach the API
 - `is_elevated_autostart_enabled()`, `set_elevated_autostart({enabled})` - Windows only; macOS uses the autostart plugin
-- `exit_app()`
+- `exit_app()`, `restart_desktop_app()` (1.0.7; earlier builds used the process plugin's `restart`, which the post-update relaunch still does)
 - Installer/uninstaller commands (`*_nsis_*`, `get_installer_launch_mode`, `get_preferred_system_ui_languages`) belong to the Windows NSIS UI and are not needed.
 
 Plugins used: event, window, webview, app, path, image, resources, opener, dialog, process,
@@ -100,6 +107,8 @@ All listeners are global (any window), so plain broadcasts work.
 | `tray-set-pet-scale`, `tray-set-window-opacity` | number |
 | `dock-open-panel`, `panel-open-tab` | `"bag"\|"atlas"\|"exchange"\|"room"\|"setting"` |
 | `login-modal-open` | `{intent}` |
+| `login-devices-changed` | none (1.0.7) - to the `login-devices` window |
+| `cat-latest-app-version` | `string \| null` (1.0.7) |
 | `cat-app-update-available`, `update-modal-open`, `maintenance-notice-open`, `about-open`, `oss-notice-open` | see commands above |
 | `cat-force-update-lock` | bool |
 | `cat-native-network-status-changed` | `{internetAccess}` (optional) |
@@ -117,8 +126,8 @@ payloads until then.
 `windowPassthrough` in `set_main_hit_region` and ignores `mouse-move`. Since 1.0.5 the toast
 window also hides itself (`hide_toast_overlay`) after each toast and is re-shown on demand.
 
-Frontend ↔ frontend events (`cat-settings-*`, `cat-panel-*`, `cat-toast*`, monitor-switch
-handshakes, persist/disconnect-before-exit handshakes) only need the event plugin.
+Frontend ↔ frontend events (`cat-settings-*`, `cat-panel-*`, `cat-toast*`, `cat-device-sleep`,
+monitor-switch handshakes, persist/disconnect-before-exit handshakes) only need the event plugin.
 
 ## Login and network
 
@@ -126,6 +135,11 @@ handshakes, persist/disconnect-before-exit handshakes) only need the event plugi
   scheme `wuwa-buddy`. The page redirects to `wuwa-buddy://auth/callback?state=…&access_token=…&cuid=…`,
   delivered through the deep-link plugin (`get_current` at launch, `deep-link://new-url` later).
   The app must be registered for that URL scheme.
+- Multi-device login (1.0.7): an account may be logged in on up to 3 devices, one of them
+  active. Each login carries `get_login_device()`. When the limit is reached the server answers
+  with the device list and the page opens the `login-devices` window to sign one out; the same
+  window lists the account's devices from the settings page. A device that is not the active
+  one sleeps: the pet shows "Activate", clicks are not counted and the panel stays closed.
 - The session token is stored in `document.cookie`; WKWebView has no cookie jar for the app's
   origin, so `src-tauri/src/init.js` backs cookies with localStorage.
 - All HTTP is done by the frontend (axios/fetch). Multiplayer rooms use socket.io over

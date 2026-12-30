@@ -224,6 +224,13 @@ pub struct UiState {
     pub monitor_switch_in_progress: bool,
     pub main_hidden_for_maintenance: bool,
     pub last_foreground_fullscreen: bool,
+    /// This device's session is asleep (another device is the active one);
+    /// reported by the page through `set_main_pet_sleeping`.
+    pub pet_sleeping: bool,
+    /// View model of the login-devices window, handed back to its page.
+    pub login_devices: Option<serde_json::Value>,
+    /// Newest version the update check has seen, shown by the settings page.
+    pub latest_app_version: Option<String>,
 }
 
 #[derive(Clone)]

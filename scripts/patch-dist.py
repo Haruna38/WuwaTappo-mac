@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Apply the macOS-port patches to the extracted frontend bundle (dist/).
 
-Each patch is an exact-string replacement that must match exactly once, so a
-different upstream build fails loudly instead of silently shipping unpatched.
+Each patch is a pattern that must match exactly once, so a different upstream
+build fails loudly instead of silently shipping unpatched. Patterns capture the
+minifier's local names, which change between upstream builds.
 """
-import pathlib, sys
+import pathlib, re, sys
 
 DIST = pathlib.Path(__file__).resolve().parent.parent / "dist" / "assets"
 
@@ -13,10 +14,12 @@ PATCHES = [
     # listener is registered so window-open events (login-modal-open,
     # cat-app-update-available, ...) can be delivered exactly once after the
     # page has mounted.
+    # (bundle marker, pattern, replacement, text present once patched)
     (
         "async function listen$1(",
-        'handler:transformCallback$1(t)}).then(r=>async()=>_unlisten$1(e,r))}',
-        'handler:transformCallback$1(t)}).then(r=>(invoke$1("listener_ready",{event:e}).catch(()=>{}),async()=>_unlisten$1(e,r)))}',
+        r"handler:transformCallback\$1\(t\)\}\)\.then\((\w+)=>async\(\)=>_unlisten\$1\(e,\1\)\)\}",
+        r'handler:transformCallback$1(t)}).then(\1=>(invoke$1("listener_ready",{event:e}).catch(()=>{}),async()=>_unlisten$1(e,\1)))}',
+        'invoke$1("listener_ready",{event:e})',
     ),
 ]
 
@@ -28,18 +31,18 @@ def find_bundle(marker: str) -> pathlib.Path:
     return hits[0]
 
 def main():
-    for marker, old, new in PATCHES:
+    for marker, pattern, replacement, applied in PATCHES:
         p = find_bundle(marker)
         name = p.name
         s = p.read_text(encoding="utf-8")
-        if new in s:
+        if applied in s:
             print(f"{name}: already patched")
             continue
-        n = s.count(old)
+        patched, n = re.subn(pattern, replacement, s)
         if n != 1:
             print(f"{name}: expected 1 match, found {n}", file=sys.stderr)
             sys.exit(1)
-        p.write_text(s.replace(old, new), encoding="utf-8")
+        p.write_text(patched, encoding="utf-8")
         print(f"{name}: patched")
 
 if __name__ == "__main__":

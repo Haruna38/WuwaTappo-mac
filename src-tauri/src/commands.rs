@@ -438,6 +438,26 @@ pub fn is_force_update_locked(state: State<'_, AppState>) -> bool {
     state.input.lock().unwrap().force_update_locked
 }
 
+/// The update check publishes the newest version it saw (null when the app
+/// is current) for the settings page (1.0.7).
+#[tauri::command]
+pub fn set_latest_app_version(app: AppHandle, state: State<'_, AppState>, version: Option<String>) {
+    let version = version.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    {
+        let mut ui = state.ui.lock().unwrap();
+        if ui.latest_app_version == version {
+            return;
+        }
+        ui.latest_app_version = version.clone();
+    }
+    let _ = app.emit("cat-latest-app-version", version);
+}
+
+#[tauri::command]
+pub fn get_latest_app_version(state: State<'_, AppState>) -> Option<String> {
+    state.ui.lock().unwrap().latest_app_version.clone()
+}
+
 #[tauri::command]
 pub async fn download_and_open_installer(app: AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -459,6 +479,50 @@ pub fn set_elevated_autostart(app: AppHandle, enabled: bool) -> Result<(), Strin
     if enabled { al.enable() } else { al.disable() }.map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------- login (1.0.7)
+
+#[derive(Serialize)]
+pub struct LoginDevice {
+    device_id: String,
+    device_name: String,
+    platform: &'static str,
+}
+
+/// Identifies this Mac in the account's device list (multi-device login); the
+/// page sends these fields with every login. The id is a hash of the hardware
+/// UUID: stable across "Reset App" and reinstalls, so the Mac never occupies
+/// two of the account's device slots, and it does not reveal the UUID.
+#[tauri::command]
+pub async fn get_login_device() -> Result<LoginDevice, String> {
+    use sha2::{Digest, Sha256};
+    static DEVICE_ID: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+        let uuid = sysctl("kern.uuid").filter(|u| !u.is_empty())?;
+        let digest = Sha256::new()
+            .chain_update(b"wuwatappo-mac.login-device.v1")
+            .chain_update(uuid.as_bytes())
+            .finalize();
+        // The server keeps at most 32 characters.
+        Some(digest[..16].iter().map(|b| format!("{b:02x}")).collect())
+    });
+    let device_id = DEVICE_ID.clone().ok_or("hardware UUID unavailable")?;
+    let device_name = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "Mac".to_string());
+    Ok(LoginDevice { device_id, device_name, platform: "macos" })
+}
+
+/// Windows writes the `wuwa-buddy://` scheme to the registry before each
+/// login. macOS takes it from the bundle's Info.plist when the app is
+/// installed, so there is nothing to do, but the page awaits this command
+/// before it opens the browser and it must succeed.
+#[tauri::command]
+pub fn register_overseas_login_protocol() {}
+
 // ---------------------------------------------------------------- lifecycle
 
 #[tauri::command]
@@ -466,6 +530,14 @@ pub async fn exit_app(_app: AppHandle) {
     log::info!("[APP] exit requested pid={}", std::process::id());
     // Skip Tauri/tao teardown: the windows are re-classed NSPanels whose
     // dealloc path raises; the frontend has already flushed its state.
+    std::process::exit(0);
+}
+
+/// "Restart App" (1.0.7; earlier builds went through the process plugin).
+#[tauri::command]
+pub async fn restart_desktop_app() -> Result<(), String> {
+    log::info!("[APP] restart requested pid={}", std::process::id());
+    crate::relaunch()?;
     std::process::exit(0);
 }
 

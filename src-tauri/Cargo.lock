@@ -5670,7 +5670,7 @@ dependencies = [
 
 [[package]]
 name = "wuwatappo"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "block2",
  "core-foundation 0.10.1",
@@ -5684,6 +5684,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",

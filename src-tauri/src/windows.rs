@@ -17,6 +17,7 @@ pub const MAIN: &str = "main";
 pub const TOAST: &str = "toast";
 pub const PANEL: &str = "panel";
 pub const LOGIN: &str = "login";
+pub const LOGIN_DEVICES: &str = "login-devices";
 pub const UPDATE: &str = "update";
 pub const MAINTENANCE: &str = "maintenance";
 pub const ABOUT: &str = "about";
@@ -285,6 +286,17 @@ fn hide_window(app: &AppHandle, label: &str) {
     }
 }
 
+fn is_visible(app: &AppHandle, label: &str) -> bool {
+    app.get_webview_window(label)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+fn hide_panel(app: &AppHandle) {
+    hide_window(app, PANEL);
+    let _ = app.emit("cat-panel-window-closed", ());
+}
+
 fn show_centered(app: &AppHandle, win: &WebviewWindow, created: bool) -> tauri::Result<()> {
     if created {
         center_on_main_monitor(app, win);
@@ -346,16 +358,15 @@ pub async fn open_panel_window(app: AppHandle, payload: OpenPanelPayload) -> Res
 
 #[tauri::command]
 pub async fn close_panel_window(app: AppHandle) -> Result<(), String> {
-    hide_window(&app, PANEL);
-    let _ = app.emit("cat-panel-window-closed", ());
+    hide_panel(&app);
     Ok(())
 }
 
+/// Asked when the dock's settings button is clicked (1.0.7): close the panel
+/// if it is showing, open it otherwise.
 #[tauri::command]
-pub async fn is_panel_window_open(app: AppHandle) -> bool {
-    app.get_webview_window(PANEL)
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false)
+pub async fn should_close_panel_on_toggle(app: AppHandle) -> bool {
+    is_visible(&app, PANEL)
 }
 
 #[tauri::command]
@@ -455,6 +466,105 @@ pub async fn resize_login_window_to_content(app: AppHandle, payload: SizePayload
             w.set_size(LogicalSize::new(payload.width, payload.height))
                 .map_err(|e| e.to_string())?;
             center_on_main_monitor(&app, &w);
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- login devices (1.0.7)
+
+/// Shows the device list: the "device limit reached" picker during login, or
+/// the account's devices from the settings page. `payload` is the page's own
+/// view model; `get_login_devices_snapshot` hands it back unchanged.
+#[tauri::command]
+pub async fn open_login_devices_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    {
+        let mut ui = state.ui.lock().unwrap();
+        if ui.pet_sleeping || ui.has_maintenance {
+            return Err("Login device list cannot be opened in the current app state".into());
+        }
+        ui.login_devices = Some(payload);
+    }
+    let (win, created) = ensure(
+        &app,
+        Spec {
+            label: LOGIN_DEVICES,
+            route: "index.html#/login-devices".into(),
+            width: 520.0,
+            height: 408.0,
+            level: LEVEL_AUX,
+            click_through: false,
+            resizable: false,
+            focusable: true,
+            min_size: None,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    if !created {
+        // The page is already mounted (windows are hidden, not destroyed).
+        deliver(&app, LOGIN_DEVICES, "login-devices-changed", serde_json::Value::Null);
+    }
+    show_centered(&app, &win, created).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_login_devices_snapshot(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    if window.label() != LOGIN_DEVICES {
+        return Err("The device list is only available in its own window".into());
+    }
+    Ok(state
+        .ui
+        .lock()
+        .unwrap()
+        .login_devices
+        .clone()
+        .unwrap_or(serde_json::Value::Null))
+}
+
+/// Hide the device list and make its (still mounted) page drop the list, so
+/// a later open never flashes another session's devices.
+fn close_login_devices(app: &AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let had_list = state.ui.lock().unwrap().login_devices.take().is_some();
+    hide_window(app, LOGIN_DEVICES);
+    if had_list {
+        let _ = app.emit_to(LOGIN_DEVICES, "login-devices-changed", ());
+    }
+}
+
+#[tauri::command]
+pub async fn close_login_devices_window(app: AppHandle) -> Result<(), String> {
+    close_login_devices(&app);
+    Ok(())
+}
+
+/// The page reports that this device's session fell asleep (another device
+/// became the active one) or woke up (1.0.7). An asleep pet only offers
+/// "Activate", so the other windows are put away, as the Windows build does.
+#[tauri::command]
+pub async fn set_main_pet_sleeping(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sleeping: bool,
+) -> Result<(), String> {
+    let was_sleeping = std::mem::replace(&mut state.ui.lock().unwrap().pet_sleeping, sleeping);
+    if sleeping && !was_sleeping {
+        log::info!("[pet-sleep] device session asleep; closing panel and dialogs");
+        if is_visible(&app, PANEL) {
+            hide_panel(&app);
+        }
+        close_login_devices(&app);
+        for label in [ABOUT, OSS, LOGIN] {
+            hide_window(&app, label);
         }
     }
     Ok(())

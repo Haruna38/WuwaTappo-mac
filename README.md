@@ -30,7 +30,7 @@ menus, login, online sync, multiplayer rooms, full-screen overlay, shortcuts, au
 - Xcode Command Line Tools (`xcode-select --install`)
 - Rust toolchain (`https://rustup.rs`), Node.js 18+, Python 3
 - 7-Zip and the `brotli` Python module: `brew install sevenzip && pip3 install brotli`
-- The official Windows installer, e.g. `WuwaTappo-global_1.0.6_x64-setup.exe`
+- The official Windows installer, e.g. `WuwaTappo-global_1.0.7_x64-setup.exe`
   (download it from Kuro Games' Wuwa Tappo site - the **Global** build)
 
 ## Install (prebuilt)
@@ -47,7 +47,7 @@ property. It is published only for convenience; it will be removed at Kuro Games
 
 ```sh
 git clone <this repo> && cd WuwaTappo-mac
-scripts/build.sh --dist /path/to/WuwaTappo-global_1.0.6_x64-setup.exe --open
+scripts/build.sh --dist /path/to/WuwaTappo-global_1.0.7_x64-setup.exe --open
 ```
 
 That does everything:
@@ -91,6 +91,7 @@ Logs: `~/Library/Logs/com.kuro.wuwatappo.global/wuwatappo.log` (Settings → "Vi
 | Restart | Relaunches in the background, so it does not pull you out of a full-screen Space. |
 | Autostart / Dock icon | LaunchAgent; "Show taskbar icon" toggles the Dock icon. |
 | Updater | Resolves the manifest the same way the vendor app does (activity-config, assets host, host json, manifest). There is no macOS artifact, so it reports "latest"; if `darwin-*` entries appear, the stock Tauri updater path is used. |
+| Multi-device login | The Mac appears in the account's device list under its computer name with platform `macos`. Its device id is a hash of the hardware UUID, so "Reset App" or a reinstall does not use up a second device slot. |
 | Controllers (untested) | Read through Apple's GameController framework, also while another app is in front: each button press, trigger pull or stick flick counts as one click. Covers the pads macOS supports (DualSense, DualShock 4, Xbox, Switch Pro, MFi). |
 | Key counting and Secure Input | While any app holds macOS Secure Input (a focused password field, a terminal's "Secure Keyboard Entry"), macOS hides keystrokes from every app, so keys are not counted until it is released. The log names the app holding it. |
 
@@ -104,7 +105,7 @@ Logs: `~/Library/Logs/com.kuro.wuwatappo.global/wuwatappo.log` (Settings → "Vi
 | `scripts/sync-permissions.py` | Regenerates the command ACL (`build.rs`, `capabilities/default.json`) from the command table; run after adding a command |
 | `scripts/make-signing-identity.sh` | Local code-signing identity |
 | `src-tauri/src/lib.rs` | Plugin wiring, command table, main-thread watchdog |
-| `src-tauri/src/windows.rs` | All windows (overlay, toast, panel, login, update/maintenance, about, OSS notice) and window commands |
+| `src-tauri/src/windows.rs` | All windows (overlay, toast, panel, login, login devices, update/maintenance, about, OSS notice) and window commands |
 | `src-tauri/src/macos.rs` | AppKit layer: NSPanel re-classing, levels, Spaces, click-through, event-sink view, cursor, screen insets, Dock auto-hide, full-screen detection |
 | `src-tauri/src/input.rs` | Global event tap and hit-region capture |
 | `src-tauri/src/gamepad.rs` | Game controller observer (`gamepad-button-press`) |
