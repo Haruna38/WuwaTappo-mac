@@ -54,8 +54,10 @@ That does everything:
 
 1. `scripts/extract-dist.py` unpacks the installer (installer shell → NSIS → `WuwaTappo.exe` →
    brotli'd Tauri asset map) into `dist/` and the app icon into `src-tauri/icons/`.
-2. `scripts/patch-dist.py` applies the single 1-line frontend patch the port needs
-   (`listen$1` reports listener registration so window-open events are delivered exactly once).
+2. `scripts/patch-dist.py` applies the two 1-line frontend patches the port needs
+   (`listen$1` reports listener registration so window-open events are delivered exactly once;
+   the pet page exposes its "place the pet from the stored position" step so the position can be
+   restored after a display returns).
 3. `scripts/make-signing-identity.sh` creates a local self-signed code-signing identity
    ("Wuwa Tappo Local Signing") once. macOS ties the Input Monitoring permission to the app's
    signature; ad-hoc signatures change on every build and silently lose the grant.
@@ -86,6 +88,7 @@ Logs: `~/Library/Logs/com.kuro.wuwatappo.global/wuwatappo.log` (Settings → "Vi
 | Frontend origin | Served from an in-process loopback server at `http://localhost:1421` (Kuro's socket.io server rejects WebSocket upgrades from `tauri://localhost`). A `document.cookie` shim keeps the session token, which the app stores in cookies. |
 | Game mode auto-detect | Triggers when the frontmost app has a full-screen window on the pet's display. |
 | Shortcuts | F7 game mode, F8 switch display, F9 hide/show pet (configurable; "Win" in the settings UI is ⌘). |
+| Display memory | The pet returns to the display and the spot you put it on when that display comes back after sleep, lock or re-docking. Both are remembered per set of attached displays, and "Reset App" clears them. |
 | Always on top | On: the pet is pinned above everything, including full-screen apps. Off: it is a normal-level window that other windows can cover; clicking it raises it. |
 | Reset App | Keeps click totals, removes shortcuts/autostart, deletes the WebView profile on the next launch, restarts. |
 | Restart | Relaunches in the background, so it does not pull you out of a full-screen Space. |
@@ -101,7 +104,7 @@ Logs: `~/Library/Logs/com.kuro.wuwatappo.global/wuwatappo.log` (Settings → "Vi
 |---|---|
 | `scripts/build.sh` | One-shot build (`--dist`, `--debug`, `--adhoc`, `--open`) |
 | `scripts/extract-dist.py` | Installer → `dist/` + icons (never committed) |
-| `scripts/patch-dist.py` | The single frontend patch |
+| `scripts/patch-dist.py` | The two frontend patches |
 | `scripts/sync-permissions.py` | Regenerates the command ACL (`build.rs`, `capabilities/default.json`) from the command table; run after adding a command |
 | `scripts/make-signing-identity.sh` | Local code-signing identity |
 | `src-tauri/src/lib.rs` | Plugin wiring, command table, main-thread watchdog |

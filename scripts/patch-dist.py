@@ -21,6 +21,16 @@ PATCHES = [
         r'handler:transformCallback$1(t)}).then(\1=>(invoke$1("listener_ready",{event:e}).catch(()=>{}),async()=>_unlisten$1(e,\1)))}',
         'invoke$1("listener_ready",{event:e})',
     ),
+    # Pet page: expose what it does at launch to place the pet from its stored
+    # placement (apply it, keep the pet inside the screen, re-sync the hit
+    # regions), so the backend can put the pet back where it was after a
+    # display went away and returned (see src-tauri/src/home_display.rs).
+    (
+        '"wuwatappo-main-pet-placement-v1"',
+        r"\{snapDockToContentOrigin:[\w$]+\}\),([\w$]+)\(\),([\w$]+)\(\),await ([\w$]+)\(\),([\w$]+)&&\(([\w$]+)=null,await ([\w$]+)\(!0\)\),",
+        r"\g<0>window.__wuwaPortApplyPlacement=async()=>{\1(),\2(),await \3(),\4&&(\5=null,await \6(!0))},",
+        "__wuwaPortApplyPlacement",
+    ),
 ]
 
 def find_bundle(marker: str) -> pathlib.Path:

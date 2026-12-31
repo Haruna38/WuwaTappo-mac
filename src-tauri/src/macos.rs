@@ -5,13 +5,18 @@
 //! Everything here that touches AppKit objects must run on the main thread.
 
 use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+use block2::RcBlock;
 
 use core_foundation::array::CFArray;
 use core_foundation::base::{CFType, TCFType};
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
+use core_foundation::uuid::{CFUUIDCreateString, CFUUIDRef, CFUUID};
+use core_graphics::display::CGDisplay;
 use core_graphics::geometry::CGRect;
 use core_graphics::window::{
     copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
@@ -22,11 +27,15 @@ use objc2::{define_class, msg_send, AllocAnyThread, MainThreadMarker, MainThread
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::ClassType;
 use objc2_app_kit::{
-    NSApplication, NSAutoresizingMaskOptions, NSCursor, NSEvent, NSPanel, NSScreen,
+    NSApplication, NSApplicationDidChangeScreenParametersNotification,
+    NSAutoresizingMaskOptions, NSCursor, NSEvent, NSPanel, NSScreen,
     NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowCollectionBehavior,
     NSWindowOrderingMode, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{NSDictionary, NSNumber, NSPoint, NSRect, NSString, NSUserDefaults};
+use objc2_foundation::{
+    NSDictionary, NSNotification, NSNotificationCenter, NSNumber, NSOperationQueue, NSPoint,
+    NSRect, NSString, NSUserDefaults,
+};
 use serde::Serialize;
 
 use crate::state::CursorKind;
@@ -61,6 +70,11 @@ extern "C" {
         key: core_foundation::string::CFStringRef,
         value: core_foundation::base::CFTypeRef,
     ) -> i32;
+}
+
+#[link(name = "ColorSync", kind = "framework")]
+extern "C" {
+    fn CGDisplayCreateUUIDFromDisplayID(display: u32) -> CFUUIDRef;
 }
 
 #[link(name = "IOKit", kind = "framework")]
@@ -722,6 +736,79 @@ pub fn mouse_location_top_left() -> Option<(f64, f64)> {
     let primary = NSScreen::screens(mtm).iter().next()?;
     let h = primary.frame().size.height;
     Some((p.x, h - p.y))
+}
+
+/// An attached display: an identity that survives reconnection, and its
+/// bounds in logical, top-left-origin global coordinates.
+#[derive(Debug, Clone)]
+pub struct Display {
+    pub uuid: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Display {
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+/// The displays in use (one per mirror set). Thread-safe.
+pub fn displays() -> Vec<Display> {
+    CGDisplay::active_displays()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|id| {
+            let uuid = unsafe {
+                let raw = CGDisplayCreateUUIDFromDisplayID(id);
+                if raw.is_null() {
+                    return None;
+                }
+                let uuid = CFUUID::wrap_under_create_rule(raw);
+                CFString::wrap_under_create_rule(CFUUIDCreateString(
+                    std::ptr::null(),
+                    uuid.as_concrete_TypeRef(),
+                ))
+                .to_string()
+            };
+            let b = CGDisplay::new(id).bounds();
+            Some(Display {
+                uuid,
+                x: b.origin.x,
+                y: b.origin.y,
+                w: b.size.width,
+                h: b.size.height,
+            })
+        })
+        .collect()
+}
+
+/// Call `f` on the main thread whenever displays are attached, detached,
+/// rearranged or change mode. Call on the main thread.
+pub fn observe_screen_changes(f: impl Fn() + 'static) {
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| f());
+    // The notification center keeps the observer (and its block) for the
+    // life of the process.
+    unsafe {
+        let _ = NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSApplicationDidChangeScreenParametersNotification),
+            None,
+            Some(&NSOperationQueue::mainQueue()),
+            &block,
+        );
+    }
+}
+
+/// The window's frame in logical, top-left-origin global coordinates.
+/// Main thread only.
+pub fn frame_top_left(ptr: *mut c_void) -> Option<(f64, f64, f64, f64)> {
+    let mtm = MainThreadMarker::new()?;
+    let primary = NSScreen::screens(mtm).iter().next()?;
+    let ph = primary.frame().size.height;
+    let f = unsafe { window_ref(ptr) }.frame();
+    Some((f.origin.x, ph - (f.origin.y + f.size.height), f.size.width, f.size.height))
 }
 
 /// Set the window frame (points) directly, bypassing AppKit's title-bar

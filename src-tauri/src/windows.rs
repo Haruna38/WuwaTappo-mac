@@ -792,6 +792,7 @@ fn move_overlays_to(app: &AppHandle, main: &WebviewWindow, p: &MonitorBoundsPayl
         .map(|m| m.scale_factor())
         .unwrap_or_else(|| main.scale_factor().unwrap_or(1.0));
     let (x, y, w, h) = (p.x / scale, p.y / scale, p.width / scale, p.height / scale);
+    crate::home_display::remember(app, x + w / 2.0, y + h / 2.0);
     for label in [MAIN, TOAST] {
         let Some(win) = app.get_webview_window(label) else {
             continue;
@@ -809,6 +810,9 @@ fn move_overlays_to(app: &AppHandle, main: &WebviewWindow, p: &MonitorBoundsPayl
 pub async fn sync_main_window_to_current_monitor(app: AppHandle) -> Result<(), String> {
     refresh_main_geometry(&app);
     input::reevaluate(&app);
+    // The page calls this after it placed or re-fitted the overlay itself
+    // (launch, and after macOS moved the overlay off a detached display).
+    crate::home_display::schedule_check(&app, crate::home_display::Trigger::PageFit);
     Ok(())
 }
 
@@ -910,13 +914,18 @@ pub async fn set_main_window_monitor_bounds(
     Ok(())
 }
 
-#[tauri::command]
-pub async fn sync_aux_windows_to_main_monitor(app: AppHandle) -> Result<(), String> {
+/// Centre the open auxiliary windows that `pick` selects on the pet's display.
+pub fn recenter_aux_windows(app: &AppHandle, pick: impl Fn(&WebviewWindow) -> bool) {
     for label in [PANEL, LOGIN, UPDATE, MAINTENANCE, ABOUT, OSS] {
-        if let Some(w) = app.get_webview_window(label) {
-            center_on_main_monitor(&app, &w);
+        if let Some(w) = app.get_webview_window(label).filter(|w| pick(w)) {
+            center_on_main_monitor(app, &w);
         }
     }
+}
+
+#[tauri::command]
+pub async fn sync_aux_windows_to_main_monitor(app: AppHandle) -> Result<(), String> {
+    recenter_aux_windows(&app, |_| true);
     Ok(())
 }
 

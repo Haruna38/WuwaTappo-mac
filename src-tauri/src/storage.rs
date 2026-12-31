@@ -1,10 +1,12 @@
 //! Small JSON files under ~/Library/Application Support/<identifier>/.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::home_display::Home;
 use crate::state::AppShortcuts;
 
 fn data_dir(app: &AppHandle) -> PathBuf {
@@ -135,6 +137,19 @@ pub fn remove_cumulative_click(app: &AppHandle, environment: &str) {
 
 pub fn remove_shortcuts(app: &AppHandle) {
     let _ = std::fs::remove_file(data_dir(app).join("shortcuts.json"));
+}
+
+/// Where the pet belongs per display arrangement (see `home_display`).
+pub fn load_home_displays(app: &AppHandle) -> HashMap<String, Home> {
+    read_json(app, "home_displays.json").unwrap_or_default()
+}
+
+pub fn save_home_displays(app: &AppHandle, homes: &HashMap<String, Home>) -> Result<(), String> {
+    write_json(app, "home_displays.json", homes)
+}
+
+pub fn remove_home_displays(app: &AppHandle) {
+    let _ = std::fs::remove_file(data_dir(app).join("home_displays.json"));
 }
 
 /// Click totals preserved across "Reset App", keyed by account id. The

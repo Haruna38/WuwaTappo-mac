@@ -79,6 +79,7 @@ fn main() {
             "load_reset_click_archive",
             "reset_local_data",
             "run_network_diagnostics",
+            "report_pet_placement",
         ])),
     )
     .expect("failed to run tauri-build");

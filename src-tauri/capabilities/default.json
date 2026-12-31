@@ -175,6 +175,7 @@
     "allow-restart-desktop-app",
     "allow-load-reset-click-archive",
     "allow-reset-local-data",
-    "allow-run-network-diagnostics"
+    "allow-run-network-diagnostics",
+    "allow-report-pet-placement"
   ]
 }

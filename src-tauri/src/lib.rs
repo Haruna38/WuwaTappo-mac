@@ -1,5 +1,6 @@
 mod commands;
 mod gamepad;
+mod home_display;
 mod input;
 mod keys;
 mod macos;
@@ -162,6 +163,7 @@ pub fn run() {
             }
             windows::create_main(&handle)?;
             windows::create_toast(&handle)?;
+            home_display::start(handle.clone());
             menu::create_tray(&handle)?;
             input::start(handle.clone());
             gamepad::start(handle.clone());
@@ -259,6 +261,7 @@ pub fn run() {
             commands::load_reset_click_archive,
             commands::reset_local_data,
             commands::run_network_diagnostics,
+            home_display::report_pet_placement,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

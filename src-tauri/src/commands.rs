@@ -596,6 +596,7 @@ pub async fn reset_local_data(
         storage::save_key_press_count(&app, &environment, pool)?;
         storage::remove_cumulative_click(&app, &environment);
         storage::remove_shortcuts(&app);
+        storage::remove_home_displays(&app);
         {
             use tauri_plugin_autostart::ManagerExt;
             let _ = app.autolaunch().disable();

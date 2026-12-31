@@ -111,6 +111,43 @@
     true
   );
 
+  // ---------- pet placement ----------
+  // The page keeps the pet's position under this key, as ratios of the room
+  // it has on its display. The backend remembers it per display arrangement
+  // (see home_display.rs): report every change, and hand a remembered one
+  // back to the page through the hook scripts/patch-dist.py adds, which
+  // places the pet inside the screen whatever its size.
+  var PLACEMENT_KEY = "wuwatappo-main-pet-placement-v1";
+  function reportPlacement(value) {
+    try {
+      window.__TAURI_INTERNALS__.invoke("report_pet_placement", { placement: value }).catch(function () {});
+    } catch (e) {}
+  }
+  var setItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    setItem.apply(this, arguments);
+    if (key === PLACEMENT_KEY && this === window.localStorage) reportPlacement(String(value));
+  };
+  window.__wuwaPort = {
+    reportPlacement: function () {
+      var value = localStorage.getItem(PLACEMENT_KEY);
+      if (value) reportPlacement(value);
+    },
+    // Apply `value` once the page has been resized to its display (w x h).
+    restorePlacement: function (w, h, value) {
+      var tries = 0;
+      (function attempt() {
+        var fitted = Math.abs(window.innerWidth - w) <= 2 && Math.abs(window.innerHeight - h) <= 2;
+        if (fitted && window.__wuwaPortApplyPlacement) {
+          localStorage.setItem(PLACEMENT_KEY, value);
+          window.__wuwaPortApplyPlacement();
+        } else if (++tries < 80) {
+          setTimeout(attempt, 50);
+        }
+      })();
+    },
+  };
+
   // ---------- console/error forwarding to the Rust log ----------
   function fwd(level, args) {
     try {
